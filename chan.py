@@ -1,67 +1,78 @@
 #!/usr/bin/env python3
-"""Go-style channels for Python. Zero dependencies."""
-import threading, queue, sys
+"""Go-style channels for thread communication."""
+import threading, queue
 
 class Chan:
-    def __init__(self, buffer=0):
-        self._q = queue.Queue(maxsize=buffer)
+    def __init__(self, capacity: int = 0):
+        self._q = queue.Queue(maxsize=max(capacity, 1))
         self._closed = False
         self._lock = threading.Lock()
 
-    def send(self, value):
-        if self._closed: raise ValueError("send on closed channel")
-        self._q.put(value)
+    def send(self, value, timeout=5.0):
+        with self._lock:
+            if self._closed:
+                raise ValueError("send on closed channel")
+        self._q.put(value, timeout=timeout)
 
-    def recv(self, timeout=None):
+    def recv(self, timeout=5.0):
         try:
-            return self._q.get(timeout=timeout)
+            return self._q.get(timeout=timeout), True
         except queue.Empty:
-            if self._closed: raise StopIteration
-            raise TimeoutError
+            return None, False
 
     def close(self):
         with self._lock:
             self._closed = True
 
-    @property
-    def closed(self):
-        return self._closed and self._q.empty()
-
     def __iter__(self):
         while True:
-            try:
-                yield self._q.get(timeout=0.1)
-            except queue.Empty:
-                if self._closed and self._q.empty():
-                    break
+            val, ok = self.recv(timeout=0.5)
+            if not ok:
+                with self._lock:
+                    if self._closed and self._q.empty():
+                        break
+                continue
+            yield val
 
-    def __len__(self):
-        return self._q.qsize()
+def select(*cases):
+    """Simple select: try each (chan, op) and return first ready."""
+    for ch, op in cases:
+        if op == "recv":
+            val, ok = ch.recv(timeout=0.01)
+            if ok:
+                return ch, val
+    return None, None
 
-def select(*chans, timeout=None):
-    start = __import__("time").time()
-    while True:
-        for i, ch in enumerate(chans):
-            try:
-                val = ch._q.get_nowait()
-                return i, val
-            except queue.Empty:
-                pass
-        if timeout is not None and __import__("time").time() - start > timeout:
-            return -1, None
-        __import__("time").sleep(0.001)
-
-def go(fn, *args, **kwargs):
-    t = threading.Thread(target=fn, args=args, kwargs=kwargs, daemon=True)
-    t.start()
-    return t
+def test():
+    ch = Chan(5)
+    ch.send(1)
+    ch.send(2)
+    v, ok = ch.recv()
+    assert v == 1 and ok
+    v2, ok2 = ch.recv()
+    assert v2 == 2 and ok2
+    # Iter
+    ch2 = Chan(3)
+    for i in range(3):
+        ch2.send(i)
+    ch2.close()
+    vals = list(ch2)
+    assert vals == [0, 1, 2]
+    # Closed send
+    ch3 = Chan(1)
+    ch3.close()
+    try:
+        ch3.send(1)
+        assert False
+    except ValueError:
+        pass
+    # Select
+    ch4 = Chan(1)
+    ch5 = Chan(1)
+    ch4.send(42)
+    selected, val = select((ch4, "recv"), (ch5, "recv"))
+    assert selected is ch4 and val == 42
+    print("  chan: ALL TESTS PASSED")
 
 if __name__ == "__main__":
-    ch = Chan(10)
-    def producer():
-        for i in range(5):
-            ch.send(i)
-        ch.close()
-    go(producer)
-    for val in ch:
-        print(f"Received: {val}")
+    test()

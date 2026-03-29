@@ -1,9 +1,11 @@
 # chan
 
-Go-style channels for Python. Zero dependencies, single file, Python 3.8+.
+Go-style channels for thread communication
+
+Zero-dependency, single-file Python 3.8+ CLI tool.
 
 ## Usage
 
 ```bash
-python3 chan.py --help
+python chan.py
 ```
