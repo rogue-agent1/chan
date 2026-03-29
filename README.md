@@ -1,8 +1,9 @@
 # chan
 
-chan: Single-file Python CLI tool. Zero dependencies, Python 3.8+.
+Go-style channels for Python. Zero dependencies, single file, Python 3.8+.
 
 ## Usage
+
 ```bash
-python3 chan.py --test
+python3 chan.py --help
 ```
